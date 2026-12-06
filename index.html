@@ -1187,10 +1187,13 @@ if (fuzzy.length === 1) return { status: "match", school: fuzzy[0] };
 if (fuzzy.length > 1) return { status: "ambiguous", matches: fuzzy };
 return { status: "none" };
 }
-/* 若學校名稱明確對應一間學校，且校長欄為空或仍是上次自動填入的值，則自動填入校長姓名；學生自行修改過的校長姓名不會被覆寫。回傳 true 表示校長欄的值被改動。 */
+/* 若學校名稱明確對應一間學校，且校長欄為空或仍是上次自動填入的值，則自動填入校長姓名；學生自行修改過的校長姓名不會被覆寫。若學校名稱改到唔再明確對應一間（清空／撞名／無配對），而校長欄係上次自動填入的值，則清走校長欄，唔好留低舊校的校長名。回傳 true 表示校長欄的值被改動。 */
 function maybeAutoFill(t){
 const res = matchSchool(t.school);
-if (res.status !== "match") return false;
+if (res.status !== "match"){
+if (t.principal && t.principal === t._autoPrincipal){ t.principal = ""; t._autoPrincipal = ""; return true; }
+return false;
+}
 const p = res.school.principal;
 if (t.principal === p){ t._autoPrincipal = p; return false; }
 if ((!t.principal || t.principal.trim() === "") || t.principal === t._autoPrincipal){
