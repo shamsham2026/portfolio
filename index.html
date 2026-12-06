@@ -246,6 +246,8 @@ textarea.draft-edit{width:100%;border:none;padding:18px;font-size:1rem;line-heig
 .school-entry{background:var(--inner-soft);border:1.5px solid rgba(25,118,210,.18);border-radius:14px;padding:18px 20px;margin-bottom:16px}
 .school-entry-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
 .school-entry-top .se-name{font-weight:900;color:var(--blue-dark)}
+.school-hint{display:none;color:#c62828;font-size:.88rem;margin-top:6px}
+.school-hint.show{display:block}
 .del-school{border:none;background:none;color:#c62828;font-weight:700;font-size:.9rem;padding:8px}
 .add-school-btn{display:inline-flex;align-items:center;gap:8px;border:2px dashed var(--blue);background:var(--inner);color:var(--blue-dark);font-weight:900;font-size:1rem;border-radius:12px;padding:11px 20px}
 .add-school-btn:hover{background:var(--blue);color:#fff}
@@ -1099,9 +1101,112 @@ $("stmtCount").textContent = statement.length;
 $("pvStatement").textContent = statement;
 });
 
+/* ---------- 中學名稱 → 校長姓名（自動填寫用） ---------- */
+/* 資料來源：教育局「中學概覽」SSP 2026/2027（chsc.hk）及各校官方網站，2026-12-06 核實。
+   校長姓名以英文填寫；如校長有變動，學生可在校長欄自行修改。
+   注意：嘉諾撒書院（Canossa College）與嘉諾撒聖方濟各書院（St. Francis' Canossian College）為兩間不同學校；
+   衞理中學（Wesley College）與循道中學（Methodist College）亦為兩間不同學校。 */
+const SCHOOL_PRINCIPALS = [
+{ zh: "香港中國婦女會中學", en: "Hong Kong Chinese Women's Club College", principal: "Mr. Yeung Chi Keung" },
+{ zh: "聖馬可中學", en: "St. Mark's School", principal: "Ms. Chan Sze Yan" },
+{ zh: "張祝珊英文中學", en: "Chong Gene Hang College", principal: "Mr. Wong Sai Yiu" },
+{ zh: "嘉諾撒書院", en: "Canossa College", principal: "Ms. Wong Pui Yue Patricia" },
+{ zh: "庇理羅士女子中學", en: "Belilios Public School", principal: "Ms. Wong Fei" },
+{ zh: "筲箕灣官立中學", en: "Shau Kei Wan Government Secondary School", principal: "Ms. Yan Kin Foon" },
+{ zh: "衞理中學", en: "The Methodist Church Hong Kong Wesley College", principal: "Mr. Nam Ching Sze" },
+{ zh: "顯理中學", en: "Henrietta Secondary School", principal: "Mr. Ng Ho Yin" },
+{ zh: "中華傳道會劉永生中學", en: "CNEC Lau Wing Sang Secondary School", principal: "Mr. Mui Chi Yip" },
+{ zh: "金文泰中學", en: "Clementi Secondary School", principal: "Mr. Lee Lung Hei" },
+{ zh: "拔萃男書院", en: "Diocesan Boys' School", principal: "Mr. Cheng Kay Yen", aka: ["DBS"] },
+{ zh: "拔萃女書院", en: "Diocesan Girls' School", principal: "Mrs. Lau Kun Lai Kuen", aka: ["DGS"] },
+{ zh: "聖保羅男女中學", en: "St. Paul's Co-educational College", principal: "Mr. Poon Siu Chi", aka: ["SPCC"] },
+{ zh: "聖保羅書院", en: "St. Paul's College", principal: "Mr. Mak Chi Ho", aka: ["SPC"] },
+{ zh: "德望學校", en: "Good Hope School", principal: "Dr. Gary James Harfitt", aka: ["GHS"] },
+{ zh: "協恩中學", en: "Heep Yunn School", principal: "Ms. Leung Siu Yi", aka: ["HYS"] },
+{ zh: "英華書院", en: "Ying Wa College", principal: "Mr. Dion Chen", aka: ["YWC"] },
+{ zh: "英華女學校", en: "Ying Wa Girls' School", principal: "Ms. Chuk Wai Kan", aka: ["YWGS"] },
+{ zh: "皇仁書院", en: "Queen's College", principal: "Mr. Chan Cheung Wai", aka: ["QC"] },
+{ zh: "聖若瑟書院", en: "St. Joseph's College", principal: "Mr. Kwok Tik Man", aka: ["SJC"] },
+{ zh: "喇沙書院", en: "La Salle College", principal: "Mr. Leung Ho Yin", aka: ["LSC"] },
+{ zh: "瑪利諾修院學校", en: "Maryknoll Convent School", principal: "Ms. Chan Shin Kwan", aka: ["MCS"] },
+{ zh: "嘉諾撒聖方濟各書院", en: "St. Francis' Canossian College", principal: "Mr. Law Kan Chung", aka: ["SFCC"] }
+];
+function normSchoolName(s){
+return String(s || "").toLowerCase().replace(/[’‘‵]/g, "'").replace(/[^a-z0-9\u4e00-\u9fff]+/g, " ").replace(/\s+/g, " ").trim();
+}
+function levDist(a, b){
+const m = a.length, n = b.length;
+if (m === 0) return n; if (n === 0) return m;
+let prev = Array.from({ length: n + 1 }, (_, j) => j);
+for (let i = 1; i <= m; i++){
+let cur = [i];
+for (let j = 1; j <= n; j++){
+cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+}
+prev = cur;
+}
+return prev[n];
+}
+function schoolNameContains(input, name){
+const q = normSchoolName(input), m = normSchoolName(name);
+if (!q || !m) return false;
+return m.indexOf(q) !== -1 || q.indexOf(m) !== -1;
+}
+function wordMatches(w, x){
+return x.indexOf(w) === 0 || w.indexOf(x) === 0 || levDist(w, x) <= (w.length <= 4 ? 1 : 2);
+}
+/* 容許錯字／漏字：輸入的每個詞須按次序對應校名中連續（最多跳過一個詞）的詞，否則如「Methodist College」會誤配衞理中學（其全名包含 methodist 與 college，但中間隔了四個詞）。 */
+function fuzzyWordMatch(input, name){
+const iw = normSchoolName(input).split(" ").filter(Boolean);
+const mw = normSchoolName(name).split(" ").filter(Boolean);
+if (!iw.length || !mw.length) return false;
+let best = Infinity;
+(function align(i, j, first, last){
+if (i === iw.length){
+const gaps = (last - first + 1) - iw.length;
+if (gaps < best) best = gaps;
+return;
+}
+for (let k = j; k < mw.length; k++){
+if (wordMatches(iw[i], mw[k])) align(i + 1, k + 1, first === -1 ? k : first, k);
+}
+})(0, 0, -1, -1);
+return best <= 1;
+}
+function matchSchool(input){
+const q = normSchoolName(input);
+if (!q) return { status: "empty" };
+const exact = SCHOOL_PRINCIPALS.filter((s) => normSchoolName(s.zh) === q || normSchoolName(s.en) === q || (s.aka || []).some((a) => normSchoolName(a) === q));
+if (exact.length === 1) return { status: "match", school: exact[0] };
+if (exact.length > 1) return { status: "ambiguous", matches: exact };
+const sub = SCHOOL_PRINCIPALS.filter((s) => schoolNameContains(input, s.zh) || schoolNameContains(input, s.en));
+if (sub.length === 1) return { status: "match", school: sub[0] };
+if (sub.length > 1) return { status: "ambiguous", matches: sub };
+const fuzzy = SCHOOL_PRINCIPALS.filter((s) => fuzzyWordMatch(input, s.zh) || fuzzyWordMatch(input, s.en));
+if (fuzzy.length === 1) return { status: "match", school: fuzzy[0] };
+if (fuzzy.length > 1) return { status: "ambiguous", matches: fuzzy };
+return { status: "none" };
+}
+/* 若學校名稱明確對應一間學校，且校長欄為空或仍是上次自動填入的值，則自動填入校長姓名；學生自行修改過的校長姓名不會被覆寫。回傳 true 表示校長欄的值被改動。 */
+function maybeAutoFill(t){
+const res = matchSchool(t.school);
+if (res.status !== "match") return false;
+const p = res.school.principal;
+if (t.principal === p){ t._autoPrincipal = p; return false; }
+if ((!t.principal || t.principal.trim() === "") || t.principal === t._autoPrincipal){
+t.principal = p; t._autoPrincipal = p; return true;
+}
+return false;
+}
+function schoolHintVisible(t){
+const res = matchSchool(t.school);
+return res.status === "ambiguous" || res.status === "none";
+}
+
 /* ---------- 希望報考的中學（可多間） ---------- */
 let targetSchools = [{ school: "", principal: "" }];
 function renderTargetSchools(){
+targetSchools.forEach(maybeAutoFill);
 $("targetSchoolsWrap").innerHTML = targetSchools.map((t, i) => `
 <div class="school-entry" data-ts="${i}">
 <div class="school-entry-top">
@@ -1112,6 +1217,7 @@ ${targetSchools.length > 1? '<button type="button" class="del-school" data-del-s
 <div class="field" style="margin-bottom:0">
 <label class="flabel" for="tsSchool${i}">學校名稱 School Name</label>
 <input class="txt" id="tsSchool${i}" data-tsf="school" type="text" placeholder="e.g. St. Paul's Co-educational College" autocomplete="off" value="${esc(t.school)}" />
+<div class="school-hint${schoolHintVisible(t) ? " show" : ""}">請檢查清楚學校名稱。</div>
 </div>
 <div class="field" style="margin-bottom:0">
 <label class="flabel" for="tsPrin${i}">校長姓名 Principal's Name</label>
@@ -1124,7 +1230,15 @@ $("targetSchoolsWrap").addEventListener("input", (e) => {
 const entry = e.target.closest("[data-ts]"); if (!entry) return;
 const t = targetSchools[+entry.dataset.ts]; if (!t) return;
 const f = e.target.dataset.tsf;
-if (f === "school") t.school = e.target.value;
+if (f === "school"){
+t.school = e.target.value;
+if (maybeAutoFill(t)){
+const pi = entry.querySelector("[data-tsf='principal']");
+if (pi) pi.value = t.principal;
+}
+const hint = entry.querySelector(".school-hint");
+if (hint) hint.classList.toggle("show", schoolHintVisible(t));
+}
 if (f === "principal") t.principal = e.target.value;
 updatePreview();
 });
